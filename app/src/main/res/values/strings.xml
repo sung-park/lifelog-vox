@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lifelog Vox</string>
+
+    <!-- Notification -->
+    <string name="notification_channel_name">Audio Collection</string>
+    <string name="notification_channel_description">Shows audio collection status</string>
+    <string name="notification_collecting">Collecting Audio</string>
+    <string name="notification_paused">Collection Paused</string>
+    <string name="notification_stopped">Collection Stopped</string>
+    <string name="notification_audio_active">Recording your daily conversations</string>
+    <string name="notification_audio_paused">Recording is paused</string>
+    <string name="notification_audio_inactive">Tap to start recording</string>
+    <string name="notification_external_mic">Using %1$s microphone</string>
+
+    <!-- Microphone Types -->
+    <string name="mic_builtin">Built-in</string>
+    <string name="mic_wired">Wired Headset</string>
+    <string name="mic_bluetooth">Bluetooth</string>
+    <string name="mic_unknown">Unknown</string>
+    <string name="mic_builtin_active">Built-in microphone active</string>
+    <string name="mic_wired_active">Wired headset microphone active</string>
+    <string name="mic_bluetooth_active">Bluetooth microphone active</string>
+    <string name="mic_unknown_active">Unknown microphone active</string>
+
+    <!-- Actions -->
+    <string name="start_recording">Start Recording</string>
+    <string name="stop_recording">Stop Recording</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_stop">Stop</string>
+
+    <!-- Status -->
+    <string name="status_recording">Recording</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_stopped">Stopped</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard">Today\'s Summary</string>
+    <string name="today_speech">Speech Duration</string>
+    <string name="pending_uploads">Pending Uploads</string>
+
+    <!-- Settings -->
+    <string name="settings">Settings</string>
+
+    <!-- Permissions -->
+    <string name="permissions_granted">All permissions granted</string>
+    <string name="permissions_denied">Some permissions were denied. The app may not work properly.</string>
+    <string name="battery_optimization_request">To ensure continuous recording, please disable battery optimization for this app.</string>
+</resources>

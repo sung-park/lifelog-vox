@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Sample backup rules file; uncomment and customize as necessary.
+   See https://developer.android.com/guide/topics/data/autobackup
+   for details.
+   Note: This file is ignored for devices older than API 31.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- We allow auto backup for the entire app -->
+    </cloud-backup>
+    <device-transfer>
+        <!-- We allow device transfer for the entire app -->
+    </device-transfer>
+</data-extraction-rules>
