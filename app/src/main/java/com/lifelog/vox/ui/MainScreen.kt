@@ -1,16 +1,33 @@
 package com.lifelog.vox.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
@@ -18,58 +35,116 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lifelog.vox.R
 import com.lifelog.vox.audio.MicrophoneType
-import com.lifelog.vox.ui.theme.RecordingAmber
-import com.lifelog.vox.ui.theme.RecordingGreen
-import com.lifelog.vox.ui.theme.RecordingRed
+import com.lifelog.vox.ui.theme.VoxDimens
+import com.lifelog.vox.ui.theme.vox
+import kotlinx.coroutines.flow.StateFlow
+
+/** Size [AudioGem] is authored at, before [MainScreen] scales it to fit. */
+private val GEM_BASE_DP = 220.dp
+
+/**
+ * Input level above which the gem is allowed to move at all. Below it the gem
+ * holds still, so ambient noise does not read as activity.
+ */
+private const val GEM_MOTION_THRESHOLD = 0.12f
 
 /**
  * Main screen of the app.
- * Shows recording controls and status dashboard.
+ *
+ * Laid out to fit one screen with no scrolling: the gem area soaks up whatever
+ * vertical space the sections leave over and the gem scales itself to that, so
+ * nothing is ever pushed off screen.
+ *
+ * Visuals are driven by [com.lifelog.vox.ui.theme.VoxTokens] — neutral surfaces,
+ * hairline rules and a single indigo accent — rather than saturated recorder
+ * colours, so an always-on capture app reads as calm system UI.
  */
 @Composable
-fun MainScreen(viewModel: MainViewModel) {
+fun MainScreen(
+    viewModel: MainViewModel,
+    onOpenRecordings: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val tokens = vox()
     val isRecording by viewModel.isRecording.collectAsState()
     val isPaused by viewModel.isPaused.collectAsState()
     val activeMicrophone by viewModel.activeMicrophone.collectAsState()
-    val todaySpeechDuration by viewModel.todaySpeechDuration.collectAsState()
+    val todayRecordingMs by viewModel.todayRecordingMs.collectAsState()
     val pendingUploads by viewModel.pendingUploads.collectAsState()
+    val recordingElapsed by viewModel.recordingElapsed.collectAsState()
+    val heatmapCells by viewModel.heatmapCells.collectAsState()
+    val todayDurationText = formatTodayDuration(todayRecordingMs)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+            .background(tokens.background)
+            .padding(VoxDimens.ScreenPadding),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Status Card
-        StatusCard(
+        StatusHeader(
             isRecording = isRecording,
             isPaused = isPaused,
-            activeMicrophone = activeMicrophone
+            micType = activeMicrophone
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
 
-        // Recording Controls
-        RecordingControls(
+        // Central audio gem. Takes the space the sections leave over and scales
+        // to fit it, which is what keeps the whole screen on one page.
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val gemFit = (minOf(maxWidth, maxHeight) / GEM_BASE_DP)
+                .coerceIn(0.4f, 1.15f)
+
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    scaleX = gemFit
+                    scaleY = gemFit
+                }
+            ) {
+                AudioGem(
+                    audioLevel = viewModel.audioLevel,
+                    isRecording = isRecording,
+                    isPaused = isPaused
+                )
+            }
+        }
+
+        if (isRecording) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = recordingElapsed,
+                style = metricStyle(),
+                color = if (isPaused) tokens.paused else tokens.recording
+            )
+        }
+
+        Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
+
+        PrimaryActions(
             isRecording = isRecording,
             isPaused = isPaused,
             onStartRecording = { viewModel.startRecording() },
@@ -78,82 +153,288 @@ fun MainScreen(viewModel: MainViewModel) {
             onResumeRecording = { viewModel.resumeRecording() }
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
 
-        // Dashboard
-        DashboardCard(
-            todaySpeechDuration = todaySpeechDuration,
+        ActivityHeatmap(cells = heatmapCells)
+
+        Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
+
+        TodaySummary(
+            todayRecordingDuration = todayDurationText,
             pendingUploads = pendingUploads
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
 
-        // Settings Button
-        OutlinedButton(
-            onClick = { viewModel.openSettings() },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Default.Settings,
-                contentDescription = stringResource(R.string.settings),
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = stringResource(R.string.settings))
-        }
+        BottomActions(
+            onOpenRecordings = onOpenRecordings,
+            onOpenSettings = onOpenSettings
+        )
     }
 }
 
+/**
+ * Top status strip: recording state plus which audio input is live. A small dot
+ * carries the state so it is readable at a glance without a coloured banner.
+ */
 @Composable
-fun StatusCard(
+private fun StatusHeader(
     isRecording: Boolean,
     isPaused: Boolean,
-    activeMicrophone: MicrophoneType
+    micType: MicrophoneType,
+    modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = when {
-                !isRecording -> MaterialTheme.colorScheme.surfaceVariant
-                isPaused -> RecordingAmber.copy(alpha = 0.2f)
-                else -> RecordingGreen.copy(alpha = 0.2f)
-            }
-        )
+    val tokens = vox()
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        StateDot(isRecording = isRecording, isPaused = isPaused)
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = when {
-                    !isRecording -> stringResource(R.string.status_stopped)
-                    isPaused -> stringResource(R.string.status_paused)
-                    else -> stringResource(R.string.status_recording)
-                },
-                style = MaterialTheme.typography.headlineSmall,
-                color = when {
-                    !isRecording -> MaterialTheme.colorScheme.onSurfaceVariant
-                    isPaused -> RecordingAmber
-                    else -> RecordingGreen
-                },
-                textAlign = TextAlign.Center
+                text = statusLabel(isRecording, isPaused),
+                style = MaterialTheme.typography.titleSmall,
+                color = tokens.textPrimary
+            )
+            Text(
+                text = getMicStatusText(micType),
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textSecondary
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(VoxDimens.Hairline)
+            .background(tokens.divider)
+    )
+}
+
+/** Small state dot; it breathes only while actually recording. */
+@Composable
+private fun StateDot(
+    isRecording: Boolean,
+    isPaused: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val tokens = vox()
+    val recording = isRecording && !isPaused
+
+    val color = when {
+        !isRecording -> tokens.textTertiary
+        isPaused -> tokens.paused
+        else -> tokens.recording
+    }
+
+    val pulse by rememberInfiniteTransition(label = "stateDot").animateFloat(
+        initialValue = 1f,
+        targetValue = if (recording) 0.45f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "stateDotAlpha"
+    )
+
+    Box(
+        modifier = modifier
+            .size(VoxDimens.DotSize)
+            .graphicsLayer { alpha = pulse }
+            .background(color, CircleShape)
+    )
+}
+
+@Composable
+private fun statusLabel(isRecording: Boolean, isPaused: Boolean): String = when {
+    !isRecording -> stringResource(R.string.status_stopped)
+    isPaused -> stringResource(R.string.status_paused)
+    else -> stringResource(R.string.status_recording)
+}
+
+/**
+ * Central "audio gem" that glows and pulses with the live microphone input
+ * level. Calm green while recording, amber while paused, dim grey when stopped.
+ *
+ * Every motion — breathing, ripples, glow — is gated on [GEM_MOTION_THRESHOLD]
+ * so a quiet room leaves the gem still rather than animating on a timer.
+ */
+@Composable
+fun AudioGem(
+    audioLevel: StateFlow<Float>,
+    isRecording: Boolean,
+    isPaused: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val tokens = vox()
+    val level by audioLevel.collectAsState()
+
+    val active = isRecording && !isPaused
+    val gemColor = when {
+        !isRecording -> tokens.textTertiary
+        isPaused -> tokens.paused
+        else -> tokens.recording
+    }
+
+    // Silky level smoothing on top of the manager's attack/release.
+    val smoothLevel by animateFloatAsState(
+        targetValue = level.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 220f),
+        label = "gemLevel"
+    )
+
+    // Motion only happens while there is input worth showing.
+    val loud = active && smoothLevel > GEM_MOTION_THRESHOLD
+
+    val breathingPhase by rememberInfiniteTransition(label = "breathing").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "breathingPhase"
+    )
+    val breathing = 1f + if (loud) breathingPhase * 0.07f else 0f
+
+    val ripplePhase by rememberInfiniteTransition(label = "ripple").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ripplePhase"
+    )
+
+    val scale = (if (active) 0.80f + smoothLevel * 0.42f else 0.72f) * breathing
+    val glowAlpha = if (active) 0.08f + smoothLevel * 0.55f else 0.06f
+
+    Box(
+        modifier = modifier.size(GEM_BASE_DP),
+        contentAlignment = Alignment.Center
+    ) {
+        // Ambient halo
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = glowAlpha
+                    scaleX = scale * 1.25f
+                    scaleY = scale * 1.25f
+                }
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            gemColor.copy(alpha = 0.45f),
+                            gemColor.copy(alpha = 0f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+        )
+
+        // Outward ripples, staggered so one is always leaving the gem.
+        if (loud) {
+            repeat(2) { index ->
+                val phase = (ripplePhase + index * 0.5f) % 1f
+                Box(
+                    modifier = Modifier
+                        .size(140.dp)
+                        .graphicsLayer {
+                            alpha = (1f - phase) * (0.06f + smoothLevel * 0.20f)
+                            scaleX = 0.88f + phase * 0.95f
+                            scaleY = 0.88f + phase * 0.95f
+                        }
+                        .border(
+                            width = 1.5.dp,
+                            color = gemColor.copy(alpha = 0.45f),
+                            shape = CircleShape
+                        )
+                )
+            }
+        }
+
+        // Pulsing ring
+        Box(
+            modifier = Modifier
+                .size(164.dp)
+                .graphicsLayer {
+                    alpha = if (active) 0.10f + smoothLevel * 0.55f else 0.08f
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .border(
+                    width = 1.5.dp,
+                    color = gemColor.copy(alpha = 0.5f),
+                    shape = CircleShape
+                )
+        )
+
+        // Gem group: body + sparkle + mic icon, scaled together so the
+        // highlight stays anchored to the gem.
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(112.dp)
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                gemColor.copy(alpha = 0.92f),
+                                gemColor.copy(alpha = 0.72f),
+                                gemColor.copy(alpha = 0.42f)
+                            )
+                        ),
+                        shape = CircleShape
+                    )
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            // Sparkle highlight (offset toward top-left for a faceted look)
+            Box(
+                modifier = Modifier
+                    .offset(x = (-16).dp, y = (-18).dp)
+                    .size(36.dp)
+                    .graphicsLayer { alpha = 0.25f + smoothLevel * 0.35f }
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.7f),
+                                Color.White.copy(alpha = 0f)
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
 
-            Text(
-                text = getMicStatusText(activeMicrophone),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(
+                imageVector = if (isRecording) Icons.Default.Mic else Icons.Default.MicOff,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(42.dp)
             )
         }
     }
 }
 
+/**
+ * Primary recording actions. One prominent button while idle; a calm tonal
+ * pause/resume paired with a restrained stop while recording.
+ */
 @Composable
-fun RecordingControls(
+private fun PrimaryActions(
     isRecording: Boolean,
     isPaused: Boolean,
     onStartRecording: () -> Unit,
@@ -161,146 +442,201 @@ fun RecordingControls(
     onPauseRecording: () -> Unit,
     onResumeRecording: () -> Unit
 ) {
+    val tokens = vox()
+
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!isRecording) {
-            Button(
+            VoxButton(
                 onClick = onStartRecording,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RecordingGreen
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = stringResource(R.string.start_recording),
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.start_recording),
-                    fontSize = 16.sp
-                )
-            }
-        } else {
-            if (isPaused) {
-                Button(
-                    onClick = onResumeRecording,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RecordingGreen
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = stringResource(R.string.resume),
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.resume))
-                }
-            } else {
-                Button(
-                    onClick = onPauseRecording,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RecordingAmber
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Pause,
-                        contentDescription = stringResource(R.string.pause),
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.pause))
-                }
-            }
-
-            Button(
-                onClick = onStopRecording,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RecordingRed
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MicOff,
-                    contentDescription = stringResource(R.string.stop_recording),
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.stop_recording))
-            }
-        }
-    }
-}
-
-@Composable
-fun DashboardCard(
-    todaySpeechDuration: String,
-    pendingUploads: Int
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.dashboard),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(bottom = 12.dp)
+                label = stringResource(R.string.start_recording),
+                icon = Icons.Default.Mic,
+                container = tokens.accent,
+                content = Color.White,
+                modifier = Modifier.weight(1f)
             )
+        } else {
+            VoxButton(
+                onClick = if (isPaused) onResumeRecording else onPauseRecording,
+                label = stringResource(
+                    if (isPaused) R.string.action_resume else R.string.action_pause
+                ),
+                icon = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                container = tokens.surfaceSecondary,
+                content = tokens.textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            VoxButton(
+                onClick = onStopRecording,
+                label = stringResource(R.string.action_stop),
+                icon = Icons.Default.MicOff,
+                container = tokens.destructive,
+                content = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                DashboardItem(
-                    label = stringResource(R.string.today_speech),
-                    value = todaySpeechDuration
-                )
+/** Filled, rounded primary action with an icon and a label. */
+@Composable
+private fun VoxButton(
+    onClick: () -> Unit,
+    label: String,
+    icon: ImageVector,
+    container: Color,
+    content: Color,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .height(VoxDimens.ButtonHeight)
+            .border(
+                width = VoxDimens.Hairline,
+                color = container.copy(alpha = 0.25f),
+                shape = RoundedCornerShape(14.dp)
+            ),
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = container,
+            contentColor = content
+        ),
+        elevation = null
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            modifier = Modifier.size(VoxDimens.IconMedium)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(text = label, fontSize = 15.sp)
+    }
+}
 
-                DashboardItem(
-                    label = stringResource(R.string.pending_uploads),
-                    value = pendingUploads.toString()
-                )
-            }
+/**
+ * "Today" metrics: the two numbers that matter, with tabular figures so the
+ * digits do not shift as they change.
+ */
+@Composable
+private fun TodaySummary(
+    todayRecordingDuration: String,
+    pendingUploads: Int,
+    modifier: Modifier = Modifier
+) {
+    val tokens = vox()
+
+    VoxCard(modifier = modifier) {
+        Text(
+            text = stringResource(R.string.dashboard),
+            style = MaterialTheme.typography.titleSmall,
+            color = tokens.textPrimary
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            MetricItem(
+                value = todayRecordingDuration,
+                label = stringResource(R.string.recording_time)
+            )
+            MetricItem(
+                value = pendingUploads.toString(),
+                label = stringResource(R.string.pending_uploads)
+            )
         }
     }
 }
 
 @Composable
-fun DashboardItem(
+private fun MetricItem(
+    value: String,
     label: String,
-    value: String
+    modifier: Modifier = Modifier
 ) {
+    val tokens = vox()
+
     Column(
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary
+            style = metricStyle(),
+            color = tokens.textPrimary
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = tokens.textSecondary
         )
+    }
+}
+
+/**
+ * Headline metric style with fixed-width (tabular) digits, so a changing value
+ * does not jitter the layout. This Compose version has no font-feature API, so
+ * the monospace family stands in; Korean glyphs fall back to the default face.
+ */
+@Composable
+private fun metricStyle() = MaterialTheme.typography.headlineMedium.copy(
+    fontFamily = FontFamily.Monospace
+)
+
+/** Bottom navigation into the recordings list and settings. */
+@Composable
+private fun BottomActions(
+    onOpenRecordings: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        VoxButton(
+            onClick = onOpenRecordings,
+            label = stringResource(R.string.recordings_title),
+            icon = Icons.AutoMirrored.Filled.List,
+            container = vox().surfaceSecondary,
+            content = vox().textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        VoxButton(
+            onClick = onOpenSettings,
+            label = stringResource(R.string.settings),
+            icon = Icons.Default.Settings,
+            container = vox().surfaceSecondary,
+            content = vox().textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/**
+ * Shared section container: a raised card with hairline-radius corners.
+ * Keeps the heatmap and today-summary visually consistent.
+ */
+@Composable
+fun VoxCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val tokens = vox()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(tokens.surface, RoundedCornerShape(VoxDimens.CardRadius))
+            .padding(VoxDimens.CardPadding)
+    ) {
+        content()
     }
 }
 
@@ -312,4 +648,11 @@ fun getMicStatusText(micType: MicrophoneType): String {
         MicrophoneType.BLUETOOTH_SCO -> stringResource(R.string.mic_bluetooth_active)
         MicrophoneType.UNKNOWN -> stringResource(R.string.mic_unknown_active)
     }
+}
+
+private fun formatTodayDuration(ms: Long): String {
+    val totalMinutes = ms / 60000
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) "${hours}시간 ${minutes}분" else "${minutes}분"
 }

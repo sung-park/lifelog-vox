@@ -3,50 +3,91 @@
     <string name="app_name">Lifelog Vox</string>
 
     <!-- Notification -->
-    <string name="notification_channel_name">Audio Collection</string>
-    <string name="notification_channel_description">Shows audio collection status</string>
-    <string name="notification_collecting">Collecting Audio</string>
-    <string name="notification_paused">Collection Paused</string>
-    <string name="notification_stopped">Collection Stopped</string>
-    <string name="notification_audio_active">Recording your daily conversations</string>
-    <string name="notification_audio_paused">Recording is paused</string>
-    <string name="notification_audio_inactive">Tap to start recording</string>
-    <string name="notification_external_mic">Using %1$s microphone</string>
+    <string name="notification_channel_name">오디오 수집</string>
+    <string name="notification_channel_description">오디오 수집 상태 표시</string>
+    <string name="notification_collecting">오디오 수집 중</string>
+    <string name="notification_paused">수집 일시정지</string>
+    <string name="notification_stopped">수집 중지됨</string>
+    <string name="notification_audio_active">일상 대화를 녹음하고 있습니다</string>
+    <string name="notification_audio_paused">녹화가 일시정지되었습니다</string>
+    <string name="notification_audio_inactive">녹음을 시작하려면 탭하세요</string>
+    <string name="notification_external_mic">%1$s 마이크 사용 중</string>
+    <string name="notification_problem_title">녹음이 중단되었습니다</string>
+    <string name="notification_problem_content">녹수가 실행되고 있지 않습니다. 탭하여 확인하세요</string>
 
     <!-- Microphone Types -->
-    <string name="mic_builtin">Built-in</string>
-    <string name="mic_wired">Wired Headset</string>
-    <string name="mic_bluetooth">Bluetooth</string>
-    <string name="mic_unknown">Unknown</string>
-    <string name="mic_builtin_active">Built-in microphone active</string>
-    <string name="mic_wired_active">Wired headset microphone active</string>
-    <string name="mic_bluetooth_active">Bluetooth microphone active</string>
-    <string name="mic_unknown_active">Unknown microphone active</string>
+    <string name="mic_builtin">내장 마이크</string>
+    <string name="mic_wired">유선 헤드셋</string>
+    <string name="mic_bluetooth">블루투스</string>
+    <string name="mic_unknown">알 수 없음</string>
+    <string name="mic_builtin_active">내장 마이크 활성</string>
+    <string name="mic_wired_active">유선 헤드셋 마이크 활성</string>
+    <string name="mic_bluetooth_active">블루투스 마이크 활성</string>
+    <string name="mic_unknown_active">알 수 없는 마이크 활성</string>
 
     <!-- Actions -->
-    <string name="start_recording">Start Recording</string>
-    <string name="stop_recording">Stop Recording</string>
-    <string name="pause">Pause</string>
-    <string name="resume">Resume</string>
-    <string name="action_pause">Pause</string>
-    <string name="action_resume">Resume</string>
-    <string name="action_stop">Stop</string>
+    <string name="start_recording">녹음 시작</string>
+    <string name="stop_recording">녹음 중지</string>
+    <string name="pause">일시정지</string>
+    <string name="resume">재개</string>
+    <string name="action_pause">일시정지</string>
+    <string name="action_resume">재개</string>
+    <string name="action_stop">중지</string>
 
     <!-- Status -->
-    <string name="status_recording">Recording</string>
-    <string name="status_paused">Paused</string>
-    <string name="status_stopped">Stopped</string>
+    <string name="status_recording">녹음 중</string>
+    <string name="status_paused">일시정지됨</string>
+    <string name="status_stopped">중지됨</string>
 
     <!-- Dashboard -->
-    <string name="dashboard">Today\'s Summary</string>
-    <string name="today_speech">Speech Duration</string>
-    <string name="pending_uploads">Pending Uploads</string>
+    <string name="dashboard">오늘 요약</string>
+    <string name="today_speech">발화 시간</string>
+    <string name="recording_time">오늘 녹음 시간</string>
+    <string name="pending_uploads">업로드 대기</string>
+
+    <!-- Activity heatmap -->
+    <string name="heatmap_title">활동 히트맵</string>
+    <string name="heatmap_less">적음</string>
+    <string name="heatmap_more">많음</string>
+    <string name="weekday_mon">월</string>
+    <string name="weekday_tue">화</string>
+    <string name="weekday_wed">수</string>
+    <string name="weekday_thu">목</string>
+    <string name="weekday_fri">금</string>
+    <string name="weekday_sat">토</string>
+    <string name="weekday_sun">일</string>
+
+    <!-- Recordings -->
+    <string name="recording_deleted">%1$s 녹음을 삭제했습니다</string>
+    <string name="undo">실행 취소</string>
+    <string name="delete_recording">녹음 삭제</string>
+    <string name="recordings_summary">%1$d개 · 총 %2$s</string>
 
     <!-- Settings -->
-    <string name="settings">Settings</string>
+    <string name="settings">설정</string>
+    <string name="settings_vad_sensitivity">VAD 민감도</string>
+    <string name="settings_vad_hint">높일수록 조용한 말소리도 잡아냅니다</string>
+    <string name="settings_microphone">마이크</string>
+    <string name="settings_microphone_hint">녹음에 쓸 마이크를 고릅니다</string>
+    <string name="settings_wifi_only">Wi-Fi에서만 업로드</string>
+    <string name="settings_wifi_hint">켜면 Wi-Fi 연결에서만 Drive에 업로드합니다</string>
+    <string name="settings_applies_next_recording">변경 사항은 다음 녹음부터 적용됩니다</string>
+    <string name="mic_choice_auto">자동</string>
+    <string name="mic_choice_builtin">내장</string>
+    <string name="mic_choice_wired">유선</string>
+    <string name="mic_choice_bluetooth">블루투스</string>
+
+    <!-- Recordings -->
+    <string name="recordings_title">녹음 기록</string>
+    <string name="recordings_empty">녹음 기록이 없습니다</string>
+    <string name="back">뒤로</string>
 
     <!-- Permissions -->
-    <string name="permissions_granted">All permissions granted</string>
-    <string name="permissions_denied">Some permissions were denied. The app may not work properly.</string>
-    <string name="battery_optimization_request">To ensure continuous recording, please disable battery optimization for this app.</string>
+    <string name="permissions_granted">모든 권한이부여되었습니다</string>
+    <string name="permissions_denied">일부 권한이거부되었습니다. 앱이正常하게작동하지 않을 수 있습니다.</string>
+    <string name="battery_optimization_request">연속 녹화를为确保, 앱에대한배터리 최적화를해제해주세요.</string>
+    <string name="permissions_required_title">권한부요</string>
+    <string name="permissions_required_message">Lifelog Vox는일상 대화를 Recording하기위해마이크와알림 권한이필요합니다.</string>
+    <string name="permissions_grant_button">권한부여</string>
+    <string name="permissions_explanation">다음 권한이필요합니다:\n• 오디오 Recording (마이크)\n• 녹화 상태 표시 (알림)\n• 통화 감지 (전화 상태)\n• 블루투스 오디오 기기</string>
 </resources>

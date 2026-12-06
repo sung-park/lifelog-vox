@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -62,9 +63,44 @@ fun LifelogVoxTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
+    CompositionLocalProvider(LocalVoxTokens provides voxTokensFor(darkTheme)) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
+}
+
+/** The restrained token set for the current colour scheme. */
+private fun voxTokensFor(darkTheme: Boolean): VoxTokens = if (darkTheme) {
+    VoxTokens(
+        background = VoxDarkBackground,
+        surface = VoxDarkSurface,
+        surfaceSecondary = VoxDarkSurfaceSecondary,
+        textPrimary = VoxDarkTextPrimary,
+        textSecondary = VoxDarkTextSecondary,
+        textTertiary = VoxDarkTextTertiary,
+        divider = VoxDarkDivider,
+        accent = VoxDarkAccent,
+        accentSoft = VoxDarkAccent.copy(alpha = 0.16f),
+        recording = VoxDarkRecording,
+        paused = VoxDarkPaused,
+        destructive = VoxDarkDestructive,
+    )
+} else {
+    VoxTokens(
+        background = VoxLightBackground,
+        surface = VoxLightSurface,
+        surfaceSecondary = VoxLightSurfaceSecondary,
+        textPrimary = VoxLightTextPrimary,
+        textSecondary = VoxLightTextSecondary,
+        textTertiary = VoxLightTextTertiary,
+        divider = VoxLightDivider,
+        accent = VoxLightAccent,
+        accentSoft = VoxLightAccent.copy(alpha = 0.12f),
+        recording = VoxLightRecording,
+        paused = VoxLightPaused,
+        destructive = VoxLightDestructive,
     )
 }

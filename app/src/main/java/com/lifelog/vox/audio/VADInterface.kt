@@ -24,13 +24,30 @@ interface VADInterface {
  * Simple VAD implementation based on energy threshold.
  * For development and testing only.
  * Production should use SileroVAD or WebRTC VAD.
+ *
+ * @param energyThreshold RMS energy above which a buffer counts as speech.
+ *   Lower it to catch quieter speech; raise it to ignore room noise.
  */
-class SimpleVAD : VADInterface {
+class SimpleVAD(
+    private val energyThreshold: Double = DEFAULT_ENERGY_THRESHOLD
+) : VADInterface {
 
     companion object {
-        private const val ENERGY_THRESHOLD = 500.0
+        /** Threshold at mid sensitivity, and the fallback when unset. */
+        const val DEFAULT_ENERGY_THRESHOLD = 500.0
+
         private const val PRE_ROLL_MS = 500 // 0.5 seconds pre-roll buffer
         private const val HANGOVER_MS = 2500 // 2.5 seconds hangover after speech
+
+        /**
+         * Map a 0..1 sensitivity onto an RMS energy threshold. Mid (0.5) keeps
+         * the historical default; turning sensitivity up lowers the bar so more
+         * quiet speech is caught, turning it down raises it.
+         */
+        fun energyThresholdFor(sensitivity: Float): Double {
+            val s = sensitivity.coerceIn(0f, 1f)
+            return DEFAULT_ENERGY_THRESHOLD * (1.6f - s * 1.2f)
+        }
     }
 
     private var isSpeechActive = false
@@ -42,7 +59,7 @@ class SimpleVAD : VADInterface {
         val energy = calculateEnergy(buffer, length)
         val currentTime = System.currentTimeMillis()
 
-        if (energy > ENERGY_THRESHOLD) {
+        if (energy > energyThreshold) {
             // Speech detected
             isSpeechActive = true
             lastSpeechTime = currentTime

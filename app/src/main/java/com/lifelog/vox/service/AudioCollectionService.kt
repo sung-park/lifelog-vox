@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -40,13 +41,24 @@ class AudioCollectionService : Service() {
     private lateinit var audioCaptureManager: AudioCaptureManager
     private lateinit var preferencesManager: com.lifelog.vox.data.PreferencesManager
 
+    /**
+     * True while the user wants capture running. Lets the notification tell
+     * "capture died on its own" apart from "capture was never asked for", so a
+     * genuine failure is visible instead of looking idle.
+     */
+    @Volatile
+    private var captureRequested = false
+
+    /** What the notification conveys about the current capture state. */
+    private enum class CaptureState { RECORDING, PAUSED, PROBLEM, STOPPED }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "Service created")
 
-        audioCaptureManager = AudioCaptureManager(applicationContext)
+        audioCaptureManager = AudioCaptureManager.getInstance(applicationContext)
         preferencesManager = (application as LifelogApplication).preferencesManager
 
         serviceScope.launch {
@@ -59,12 +71,14 @@ class AudioCollectionService : Service() {
 
         when (intent?.action) {
             ACTION_START -> {
+                captureRequested = true
                 startForegroundNotification()
                 serviceScope.launch {
                     startCollection()
                 }
             }
             ACTION_STOP -> {
+                captureRequested = false
                 serviceScope.launch {
                     stopCollection()
                 }
@@ -84,6 +98,15 @@ class AudioCollectionService : Service() {
                     audioCaptureManager.rotateChunk()
                 }
             }
+            else -> {
+                // START_STICKY recreated us with no action after the system killed
+                // the process. Pick the recording back up if it was enabled when
+                // we died, rather than sitting here doing nothing.
+                Log.w(TAG, "Service restarted without an action; resuming if enabled")
+                serviceScope.launch {
+                    resumeIfEnabled()
+                }
+            }
         }
 
         return START_STICKY
@@ -92,15 +115,40 @@ class AudioCollectionService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         Log.i(TAG, "Service destroyed")
-        serviceScope.cancel()
 
-        serviceScope.launch {
+        // Tear the recorder down on a scope that is NOT the one about to be
+        // cancelled: launching on a cancelled scope is a no-op, which is how the
+        // old order left the AudioRecord open after the service was gone.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             audioCaptureManager.stopCapture()
+        }
+
+        serviceScope.cancel()
+    }
+
+    /**
+     * Restart capture after a system-initiated kill, but only when recording was
+     * enabled when we died — [preferencesManager] records that intent.
+     */
+    private suspend fun resumeIfEnabled() {
+        if (!preferencesManager.isRecordingEnabled.first()) {
+            Log.i(TAG, "Recording was not enabled before the kill; staying idle")
+            return
+        }
+        captureRequested = true
+        try {
+            startForegroundNotification()
+            startCollection()
+        } catch (e: Exception) {
+            // Resuming a foreground service from the background can be refused
+            // by the platform; better to log it than to crash the process.
+            Log.e(TAG, "Could not resume capture after restart", e)
         }
     }
 
     private fun startForegroundNotification() {
         val notification = buildNotification(
+            iconRes = R.drawable.ic_mic,
             title = getString(R.string.notification_collecting),
             content = getString(R.string.notification_audio_active)
         )
@@ -121,6 +169,7 @@ class AudioCollectionService : Service() {
             audioCaptureManager.startCapture()
             preferencesManager.setRecordingEnabled(true)
             updateNotification(
+                iconRes = R.drawable.ic_mic,
                 title = getString(R.string.notification_collecting),
                 content = getString(R.string.notification_audio_active)
             )
@@ -146,25 +195,43 @@ class AudioCollectionService : Service() {
         ) { isCapturing, isPaused, micType ->
             Triple(isCapturing, isPaused, micType)
         }.collectLatest { (isCapturing, isPaused, micType) ->
-            val (title, content) = when {
-                !isCapturing -> Pair(
-                    getString(R.string.notification_stopped),
-                    getString(R.string.notification_audio_inactive)
+            val state = when {
+                isCapturing && isPaused -> CaptureState.PAUSED
+                isCapturing -> CaptureState.RECORDING
+                // The service is alive but capture is not running, and the user
+                // asked for it — that is a failure, not an idle state.
+                captureRequested -> CaptureState.PROBLEM
+                else -> CaptureState.STOPPED
+            }
+
+            val (iconRes, title, content) = when {
+                state == CaptureState.PROBLEM -> Triple(
+                    R.drawable.ic_alert,
+                    getString(R.string.notification_problem_title),
+                    getString(R.string.notification_problem_content)
                 )
-                isPaused -> Pair(
+                state == CaptureState.PAUSED -> Triple(
+                    R.drawable.ic_pause,
                     getString(R.string.notification_paused),
                     getString(R.string.notification_audio_paused)
                 )
-                micType != MicrophoneType.BUILTIN -> Pair(
+                state == CaptureState.STOPPED -> Triple(
+                    R.drawable.ic_mic,
+                    getString(R.string.notification_stopped),
+                    getString(R.string.notification_audio_inactive)
+                )
+                micType != MicrophoneType.BUILTIN -> Triple(
+                    R.drawable.ic_mic,
                     getString(R.string.notification_collecting),
                     getString(R.string.notification_external_mic, getMicTypeName(micType))
                 )
-                else -> Pair(
+                else -> Triple(
+                    R.drawable.ic_mic,
                     getString(R.string.notification_collecting),
                     getString(R.string.notification_audio_active)
                 )
             }
-            updateNotification(title, content)
+            updateNotification(iconRes, title, content)
         }
     }
 
@@ -177,13 +244,13 @@ class AudioCollectionService : Service() {
         }
     }
 
-    private fun updateNotification(title: String, content: String) {
-        val notification = buildNotification(title, content)
+    private fun updateNotification(iconRes: Int, title: String, content: String) {
+        val notification = buildNotification(iconRes, title, content)
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
         notificationManager.notify(LifelogApplication.NOTIFICATION_ID, notification)
     }
 
-    private fun buildNotification(title: String, content: String): Notification {
+    private fun buildNotification(iconRes: Int, title: String, content: String): Notification {
         val pendingIntent = PendingIntent.getActivity(
             this,
             0,
@@ -237,7 +304,7 @@ class AudioCollectionService : Service() {
         return NotificationCompat.Builder(this, LifelogApplication.CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(content)
-            .setSmallIcon(R.drawable.ic_mic)
+            .setSmallIcon(iconRes)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setShowWhen(false)
