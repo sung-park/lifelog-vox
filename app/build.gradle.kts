@@ -1,8 +1,19 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Google Drive OAuth client id lives in local.properties (gitignored, so it
+// never lands in the repo); surfaced as a string resource for the auth code.
+val driveWebClientId: String = Properties().apply {
+    val propsFile = rootProject.file("local.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}.getProperty("driveWebClientId") ?: ""
 
 android {
     namespace = "com.lifelog.vox"
@@ -19,6 +30,7 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        resValue("string", "drive_web_client_id", driveWebClientId)
     }
 
     buildTypes {

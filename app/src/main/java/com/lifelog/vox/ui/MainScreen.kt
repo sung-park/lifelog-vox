@@ -10,6 +10,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,6 +63,13 @@ import kotlinx.coroutines.flow.StateFlow
 private val GEM_BASE_DP = 220.dp
 
 /**
+ * Vertical space reserved for the gem. Fixed rather than leftover-of-the-rest:
+ * on displays where the sections below fill the screen, a weighted area was
+ * squeezed to almost nothing and the gem collapsed into a sliver with it.
+ */
+private val GEM_AREA_DP = 220.dp
+
+/**
  * Input level above which the gem is allowed to move at all. Below it the gem
  * holds still, so ambient noise does not read as activity.
  */
@@ -69,9 +78,8 @@ private const val GEM_MOTION_THRESHOLD = 0.12f
 /**
  * Main screen of the app.
  *
- * Laid out to fit one screen with no scrolling: the gem area soaks up whatever
- * vertical space the sections leave over and the gem scales itself to that, so
- * nothing is ever pushed off screen.
+ * The gem keeps a reserved height of its own; when a display is too short for
+ * every section the column scrolls rather than squeezing the gem away.
  *
  * Visuals are driven by [com.lifelog.vox.ui.theme.VoxTokens] — neutral surfaces,
  * hairline rules and a single indigo accent — rather than saturated recorder
@@ -97,6 +105,7 @@ fun MainScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.background)
+            .verticalScroll(rememberScrollState())
             .padding(VoxDimens.ScreenPadding),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -108,16 +117,16 @@ fun MainScreen(
 
         Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
 
-        // Central audio gem. Takes the space the sections leave over and scales
-        // to fit it, which is what keeps the whole screen on one page.
+        // Central audio gem at a reserved height, so it keeps its size even on
+        // displays too short for every section; the column scrolls past it.
         BoxWithConstraints(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .height(GEM_AREA_DP),
             contentAlignment = Alignment.Center
         ) {
             val gemFit = (minOf(maxWidth, maxHeight) / GEM_BASE_DP)
-                .coerceIn(0.4f, 1.15f)
+                .coerceIn(0.4f, 1.35f)
 
             Box(
                 modifier = Modifier.graphicsLayer {
@@ -314,7 +323,9 @@ fun AudioGem(
         label = "ripplePhase"
     )
 
-    val scale = (if (active) 0.80f + smoothLevel * 0.42f else 0.72f) * breathing
+    // Active base sits just above the idle base so the gem grows when a
+    // recording starts instead of dipping.
+    val scale = (if (active) 0.90f + smoothLevel * 0.42f else 0.85f) * breathing
     val glowAlpha = if (active) 0.08f + smoothLevel * 0.55f else 0.06f
 
     Box(

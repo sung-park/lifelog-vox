@@ -5,9 +5,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import com.lifelog.vox.data.PreferencesManager
 import com.lifelog.vox.data.RecordingHistoryRepository
+import com.lifelog.vox.sync.DriveSyncWorker
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Application class for Lifelog Vox.
@@ -27,6 +34,27 @@ class LifelogApplication : Application() {
         recordingHistoryRepository = RecordingHistoryRepository(this)
         purgeRecordingTrash()
         createNotificationChannel()
+        scheduleDriveSync()
+    }
+
+    /**
+     * Keeps Drive sync running on its own: a periodic pass every 15 minutes
+     * (the WorkManager floor, matched to the 10-minute chunk cadence) plus one
+     * immediate pass per launch so fresh chunks do not wait a full period.
+     * The worker itself decides whether the network is appropriate.
+     */
+    private fun scheduleDriveSync() {
+        val workManager = WorkManager.getInstance(this)
+        workManager.enqueueUniquePeriodicWork(
+            DriveSyncWorker.WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<DriveSyncWorker>(15, TimeUnit.MINUTES).build()
+        )
+        workManager.enqueueUniqueWork(
+            DriveSyncWorker.ONE_TIME_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<DriveSyncWorker>().build()
+        )
     }
 
     /**
@@ -61,6 +89,12 @@ class LifelogApplication : Application() {
 
         /** Folder the capture loop writes `.m4a` chunks into. */
         const val AUDIO_CHUNKS_DIR = "audio_chunks"
+
+        /**
+         * Where chunks go once Drive has verified them. Kept on the device but
+         * out of the pending-upload scan, so sync is non-destructive.
+         */
+        const val AUDIO_UPLOADED_DIR = "$AUDIO_CHUNKS_DIR/uploaded"
 
         /**
          * Where recordings deleted from the recordings list are parked until the

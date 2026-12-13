@@ -10,6 +10,7 @@ import com.google.api.client.http.FileContent
 import com.google.api.services.drive.Drive
 import com.google.api.services.drive.model.File as DriveFile
 import com.google.api.services.drive.model.FileList
+import com.lifelog.vox.LifelogApplication
 import com.lifelog.vox.data.PreferencesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -31,7 +32,15 @@ class DriveSyncWorker(
     companion object {
         private const val TAG = "DriveSyncWorker"
         const val WORK_NAME = "drive_sync_work"
+        const val ONE_TIME_WORK_NAME = "drive_sync_now"
         private const val ROOT_FOLDER = "Lifelog_Audio"
+
+        /**
+         * Suffix while a chunk is mid-upload. A chunk carrying it is skipped by
+         * the pending scan, so a kill during upload cannot double-send it;
+         * [restoreStagedChunks] puts orphans back on the next pass.
+         */
+        private const val STAGING_SUFFIX = ".uploading"
     }
 
     private lateinit var driveAuthManager: DriveAuthManager
@@ -65,6 +74,9 @@ class DriveSyncWorker(
                     return@withContext Result.retry()
                 }
 
+            // Chunks killed mid-upload last pass come back before scanning.
+            restoreStagedChunks()
+
             // Find pending audio chunks
             val pendingChunks = findPendingChunks()
 
@@ -77,15 +89,42 @@ class DriveSyncWorker(
             var successCount = 0
             var failCount = 0
 
+            val uploadedDir = File(
+                applicationContext.filesDir,
+                LifelogApplication.AUDIO_UPLOADED_DIR
+            ).apply { mkdirs() }
+
             for (chunkPair in pendingChunks) {
+                // Stage the chunk out of the pending scan before sending, so a
+                // kill mid-upload leaves something restorable instead of a
+                // half-sent file that looks unuploaded.
+                val staged = File(
+                    chunkPair.audioFile.parentFile,
+                    chunkPair.audioFile.name + STAGING_SUFFIX
+                )
+                if (!chunkPair.audioFile.renameTo(staged)) {
+                    failCount++
+                    Log.e(TAG, "Could not stage chunk: ${chunkPair.audioFile.name}")
+                    continue
+                }
                 try {
-                    uploadChunkToDrive(driveService, chunkPair.audioFile, chunkPair.metadataFile)
-                    // Delete local files after successful upload
-                    chunkPair.audioFile.delete()
-                    chunkPair.metadataFile?.delete()
-                    successCount++
-                    Log.i(TAG, "Successfully uploaded chunk: ${chunkPair.audioFile.name}")
+                    uploadChunkToDrive(driveService, staged, chunkPair.metadataFile)
+                    // Verified: park it on the device but out of the way. Sync
+                    // stays non-destructive; the recordings list and the
+                    // pending scan both ignore the uploaded folder.
+                    if (staged.renameTo(File(uploadedDir, chunkPair.audioFile.name))) {
+                        chunkPair.metadataFile?.let { meta ->
+                            meta.renameTo(File(uploadedDir, meta.name))
+                        }
+                        successCount++
+                        Log.i(TAG, "Successfully uploaded chunk: ${chunkPair.audioFile.name}")
+                    } else {
+                        throw IllegalStateException(
+                            "Uploaded but could not park chunk locally"
+                        )
+                    }
                 } catch (e: Exception) {
+                    staged.renameTo(chunkPair.audioFile)
                     failCount++
                     Log.e(TAG, "Failed to upload chunk: ${chunkPair.audioFile.name}", e)
                 }
@@ -112,8 +151,30 @@ class DriveSyncWorker(
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
+    /**
+     * A chunk left with the staging suffix means the previous pass died
+     * between upload and parking; put it back so the next scan sees it.
+     */
+    private fun restoreStagedChunks() {
+        val audioDir = File(applicationContext.filesDir, LifelogApplication.AUDIO_CHUNKS_DIR)
+        audioDir.listFiles { file ->
+            file.name.endsWith(STAGING_SUFFIX)
+        }?.forEach { staged ->
+            val original = File(
+                audioDir,
+                staged.name.removeSuffix(STAGING_SUFFIX)
+            )
+            if (staged.renameTo(original)) {
+                Log.w(TAG, "Restored staged chunk after interrupted upload: ${original.name}")
+            }
+        }
+    }
+
     private fun findPendingChunks(): List<ChunkPair> {
-        val audioDir = File(applicationContext.filesDir, "audio_chunks")
+        val audioDir = File(
+            applicationContext.filesDir,
+            LifelogApplication.AUDIO_CHUNKS_DIR
+        )
         val metadataDir = File(applicationContext.filesDir, "audio_metadata")
 
         if (!audioDir.exists()) {
@@ -143,6 +204,10 @@ class DriveSyncWorker(
     ) {
         Log.i(TAG, "Uploading ${audioFile.name} to Google Drive")
 
+        // The file on disk carries the staging suffix while in flight; Drive
+        // gets the clean name either way.
+        val remoteName = audioFile.name.removeSuffix(STAGING_SUFFIX)
+
         // 1. Create/find folder structure: /Lifelog_Audio/YYYY/MM/DD/
         val now = Date()
         val yearFormat = SimpleDateFormat("yyyy", Locale.US)
@@ -167,13 +232,13 @@ class DriveSyncWorker(
 
         // 2. Upload audio file
         val audioMimeType = when {
-            audioFile.name.endsWith(".ogg") -> "audio/ogg"
-            audioFile.name.endsWith(".m4a") -> "audio/mp4"
+            remoteName.endsWith(".ogg") -> "audio/ogg"
+            remoteName.endsWith(".m4a") -> "audio/mp4"
             else -> "application/octet-stream"
         }
 
         val audioFileMetadata = DriveFile().apply {
-            name = audioFile.name
+            name = remoteName
             parents = listOf(folderId)
             mimeType = audioMimeType
         }

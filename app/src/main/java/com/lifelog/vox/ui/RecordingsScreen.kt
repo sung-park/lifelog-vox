@@ -1,17 +1,21 @@
 package com.lifelog.vox.ui
 
+import android.content.Context
 import android.media.MediaPlayer
+import android.os.StatFs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -42,6 +46,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -68,7 +74,8 @@ private const val AAC_BYTES_PER_SECOND = 48_000 / 8
  * Reads the `.m4a` files written by [com.lifelog.vox.audio.Mp4AudioWriter] and
  * plays them back with [MediaPlayer]. Newest first (file names are timestamps).
  * Each row shows when the chunk started, how long it is and how big it is, so
- * the list is usable for tidying up rather than just playback.
+ * the list is usable for tidying up rather than just playback. A storage card
+ * above the list puts that footprint next to what the partition has left.
  *
  * A swipe parks the file in a trash folder rather than erasing it, and the
  * snackbar offers an undo that moves it back. The trash is emptied on the next
@@ -94,6 +101,12 @@ fun RecordingsScreen(onBack: () -> Unit) {
     var playingFile by remember { mutableStateOf<File?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     val mediaPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
+
+    // Storage snapshot, refreshed whenever the list changes. StatFs and the
+    // directory walk are cheap enough to redo on every list mutation.
+    val storage = remember(recordings.size) {
+        readStorageInfo(context, audioDir, trashDir)
+    }
 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -141,6 +154,12 @@ fun RecordingsScreen(onBack: () -> Unit) {
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
+
+            // How much of the partition the recordings hold, next to what is
+            // left on it — the tidy-up question this screen exists for.
+            StorageCard(storage)
 
             Spacer(modifier = Modifier.height(VoxDimens.SectionSpacing))
 
@@ -345,6 +364,10 @@ private fun formatDuration(ms: Long): String {
 }
 
 private fun formatSize(bytes: Long): String {
+    val gigabytes = bytes / (1024.0 * 1024.0 * 1024.0)
+    if (gigabytes >= 1.0) {
+        return String.format(Locale.US, "%.1fGB", gigabytes)
+    }
     val megabytes = bytes / (1024.0 * 1024.0)
     return if (megabytes >= 1.0) {
         String.format(Locale.US, "%.1fMB", megabytes)
@@ -352,6 +375,116 @@ private fun formatSize(bytes: Long): String {
         "${bytes / 1024}KB"
     }
 }
+
+/** Storage snapshot for the list header: partition totals and audio footprint. */
+private data class StorageInfo(
+    val totalBytes: Long,
+    val freeBytes: Long,
+    val audioBytes: Long
+)
+
+/**
+ * Reads the partition the app's files live on ([Context.getFilesDir]) plus the
+ * space the recording files currently occupy. Trashed chunks count: they still
+ * take up room until the next launch empties the trash.
+ */
+private fun readStorageInfo(context: Context, audioDir: File, trashDir: File): StorageInfo {
+    val stat = StatFs(context.filesDir.absolutePath)
+    val audioBytes = listOf(audioDir, trashDir).sumOf { dir ->
+        dir.listFiles()
+            ?.filter { it.extension == "m4a" }
+            ?.sumOf { it.length() } ?: 0L
+    }
+    return StorageInfo(
+        totalBytes = stat.blockCountLong * stat.blockSizeLong,
+        freeBytes = stat.availableBlocksLong * stat.blockSizeLong,
+        audioBytes = audioBytes
+    )
+}
+
+/** Height of the storage bar; the corners round to half of it. */
+private val STORAGE_BAR_HEIGHT = 10.dp
+
+/**
+ * The partition as one stacked bar — recordings in accent, other data the app
+ * holds in muted grey, free space as the recessed remainder — with a caption
+ * in the same order, so footprint and headroom read at a glance instead of as
+ * three numbers to reconcile by hand.
+ */
+@Composable
+private fun StorageCard(storage: StorageInfo) {
+    val tokens = vox()
+    val total = storage.totalBytes.coerceAtLeast(1L)
+    val free = storage.freeBytes.coerceIn(0L, total)
+    val used = total - free
+    val audio = storage.audioBytes.coerceIn(0L, used)
+    val other = used - audio
+    val otherColor = tokens.textTertiary.copy(alpha = 0.45f)
+
+    Column {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.storage_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = tokens.textPrimary
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "${stringResource(R.string.storage_total)} ${formatSize(total)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textTertiary
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(STORAGE_BAR_HEIGHT)
+                .clip(RoundedCornerShape(STORAGE_BAR_HEIGHT / 2))
+                .background(tokens.surfaceSecondary)
+        ) {
+            StorageSegment(audio, total, tokens.accent)
+            StorageSegment(other, total, otherColor)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            text = stringResource(
+                R.string.storage_caption,
+                formatSize(audio),
+                formatPercent(audio * 100.0 / total),
+                formatSize(other),
+                formatSize(free)
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textSecondary
+        )
+    }
+}
+
+/** One proportional slice of the bar; zero-byte slices take no space. */
+@Composable
+private fun StorageSegment(bytes: Long, total: Long, color: Color) {
+    if (bytes > 0) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(bytes.toFloat() / total)
+                .fillMaxHeight()
+                .background(color)
+        )
+    }
+}
+
+/** "2.1%" under 10, "45%" at or above it, so the caption stays compact. */
+private fun formatPercent(value: Double): String =
+    if (value >= 10) {
+        String.format(Locale.US, "%.0f%%", value)
+    } else {
+        String.format(Locale.US, "%.1f%%", value)
+    }
 
 /** "5개 · 총 1시간 12분" for the list header. */
 @Composable

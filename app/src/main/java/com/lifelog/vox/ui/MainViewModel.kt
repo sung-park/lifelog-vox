@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -55,8 +56,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val todayRecordingMs: StateFlow<Long> = preferencesManager.todayRecordingMs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-    private val _pendingUploads = MutableStateFlow(0)
-    val pendingUploads: StateFlow<Int> = _pendingUploads.asStateFlow()
+    /**
+     * Chunks waiting for Drive, counted off the capture folder itself so the
+     * badge stays true across app restarts and background syncs. Polled rather
+     * than pushed: nothing outside this process notifies the ViewModel.
+     */
+    val pendingUploads: StateFlow<Int> = flow {
+        while (true) {
+            emit(pendingUploadCount())
+            delay(30_000)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    private fun pendingUploadCount(): Int =
+        java.io.File(
+            getApplication<LifelogApplication>().filesDir,
+            LifelogApplication.AUDIO_CHUNKS_DIR
+        ).listFiles { file -> file.extension == "m4a" }?.size ?: 0
 
     // Live elapsed time of the current recording session (ticks every second).
     private val _recordingElapsed = MutableStateFlow("00:00")

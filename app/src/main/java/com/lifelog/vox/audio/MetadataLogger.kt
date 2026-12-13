@@ -31,7 +31,6 @@ class MetadataLogger(private val context: Context) {
     }
 
     private val iso8601Format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
-    private val chunkIdFormat = SimpleDateFormat("yyyyMMdd_HH", Locale.US)
 
     private var currentChunkId: String? = null
     private var segmentSeq = 0
@@ -132,13 +131,6 @@ class MetadataLogger(private val context: Context) {
      * Get current chunk ID.
      */
     fun getCurrentChunkId(): String? = currentChunkId
-
-    /**
-     * Generate a new chunk ID based on current time.
-     */
-    fun generateChunkId(): String {
-        return chunkIdFormat.format(Date())
-    }
 
     /**
      * Get current timestamp in ISO 8601 format.

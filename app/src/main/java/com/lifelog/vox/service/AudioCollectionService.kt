@@ -34,7 +34,6 @@ class AudioCollectionService : Service() {
         const val ACTION_STOP = "com.lifelog.vox.STOP_COLLECTION"
         const val ACTION_PAUSE = "com.lifelog.vox.PAUSE_COLLECTION"
         const val ACTION_RESUME = "com.lifelog.vox.RESUME_COLLECTION"
-        const val ACTION_ROTATE = "com.lifelog.vox.ROTATE_CHUNK"
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -91,11 +90,6 @@ class AudioCollectionService : Service() {
             ACTION_RESUME -> {
                 serviceScope.launch {
                     audioCaptureManager.resumeCapture()
-                }
-            }
-            ACTION_ROTATE -> {
-                serviceScope.launch {
-                    audioCaptureManager.rotateChunk()
                 }
             }
             else -> {

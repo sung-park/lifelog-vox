@@ -296,24 +296,6 @@ class AudioCaptureManager private constructor(private val context: Context) {
         )
     }
 
-    /**
-     * Force chunk rotation (close current file, start new one).
-     */
-    suspend fun rotateChunk() = withContext(Dispatchers.IO) {
-        if (!_isCapturing.value) return@withContext
-
-        Log.i(TAG, "Forcing chunk rotation")
-        // Close current metadata log
-        metadataLogger?.closeChunk()
-
-        // Start new chunk
-        val newChunkId = metadataLogger?.generateChunkId() ?: ""
-        metadataLogger?.startChunk(newChunkId)
-
-        // Create new output stream
-        // Note: This would require restarting the recording with a new file
-        Log.i(TAG, "Chunk rotation completed")
-    }
 
     private fun hasAudioPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -360,11 +342,13 @@ class AudioCaptureManager private constructor(private val context: Context) {
 
         creditOpenSegment()
         current.finish()
-        mp4Writer = createMp4Writer()
+        val writer = createMp4Writer()
+        mp4Writer = writer
         chunkStartTime = System.currentTimeMillis()
 
-        metadataLogger?.closeChunk()
-        metadataLogger?.startChunk(metadataLogger?.generateChunkId() ?: "")
+        // The new chunk's id is its audio file name, so metadata and audio
+        // stay paired one-to-one (startChunk closes the previous chunk).
+        metadataLogger?.startChunk(writer.chunkId)
 
         Log.i(TAG, "Rotated audio chunk")
     }
@@ -373,12 +357,9 @@ class AudioCaptureManager private constructor(private val context: Context) {
         // Initialize VAD engine
         vadEngine = createVADEngine()
 
-        // Initialize metadata logger. startChunk() has to run before anything
-        // can be logged: logSegment() silently no-ops without an open writer,
-        // which is why the metadata files used to stay empty.
-        metadataLogger = MetadataLogger(context).also {
-            it.startChunk(it.generateChunkId())
-        }
+        // The metadata log is opened per chunk once its audio writer exists,
+        // so its chunk id is the audio file name and the two pair exactly.
+        metadataLogger = MetadataLogger(context)
 
         // Initialize chunk rotation manager
         val audioDir = File(context.filesDir, "audio_chunks")
@@ -410,8 +391,10 @@ class AudioCaptureManager private constructor(private val context: Context) {
         audioRecord?.startRecording()
 
         // Create the MP4 writer up front so stopCapture() can always finalize it.
-        mp4Writer = createMp4Writer()
+        val writer = createMp4Writer()
+        mp4Writer = writer
         chunkStartTime = System.currentTimeMillis()
+        metadataLogger?.startChunk(writer.chunkId)
 
         scope = CoroutineScope(Dispatchers.IO)
         captureJob = scope?.launch {

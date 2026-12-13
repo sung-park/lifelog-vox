@@ -46,11 +46,22 @@ import com.lifelog.vox.audio.AudioCaptureManager
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onDriveSignIn: () -> Unit,
     viewModel: SettingsViewModel = viewModel()
 ) {
     val vadSensitivity by viewModel.vadSensitivity.collectAsState()
     val preferredMicrophone by viewModel.preferredMicrophone.collectAsState()
     val wifiOnly by viewModel.isWifiOnlyUpload.collectAsState()
+    val driveAccountEmail by viewModel.driveAccountEmail.collectAsState()
+
+    val email = driveAccountEmail
+    val driveStatusText = when {
+        !viewModel.isDriveConfigured ->
+            stringResource(R.string.settings_drive_needs_config)
+        email != null ->
+            stringResource(R.string.settings_drive_connected, email)
+        else -> stringResource(R.string.settings_drive_signed_out)
+    }
 
     Column(
         modifier = Modifier
@@ -135,6 +146,46 @@ fun SettingsScreen(
             ) {
                 Spacer(modifier = Modifier.weight(1f))
                 Switch(checked = wifiOnly, onCheckedChange = viewModel::setWifiOnlyUpload)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        SettingsSection(
+            title = stringResource(R.string.settings_drive_title),
+            hint = stringResource(R.string.settings_drive_hint)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = driveStatusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (viewModel.isDriveConfigured) {
+                    TextButton(
+                        onClick = {
+                            if (driveAccountEmail != null) {
+                                viewModel.signOutDrive()
+                            } else {
+                                onDriveSignIn()
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (driveAccountEmail != null) {
+                                    R.string.settings_drive_disconnect
+                                } else {
+                                    R.string.settings_drive_connect
+                                }
+                            )
+                        )
+                    }
+                }
             }
         }
 

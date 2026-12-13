@@ -26,12 +26,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lifelog.vox.service.AudioCollectionService
+import com.lifelog.vox.sync.DriveAuthManager
 import com.lifelog.vox.ui.MainScreen
 import com.lifelog.vox.ui.PermissionScreen
 import com.lifelog.vox.ui.RecordingsScreen
 import com.lifelog.vox.ui.SettingsScreen
+import com.lifelog.vox.ui.SettingsViewModel
 import com.lifelog.vox.ui.theme.LifelogVoxTheme
 
 /**
@@ -58,6 +61,16 @@ class MainActivity : ComponentActivity() {
     }.toTypedArray()
 
     private var permissionsGranted by mutableStateOf(false)
+
+    // Activity-scoped, so the settings screen's viewModel() resolves to the
+    // same instance the sign-in result is delivered to.
+    private lateinit var settingsViewModel: SettingsViewModel
+
+    private val driveSignInLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        settingsViewModel.onDriveSignInResult(result.data)
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -133,6 +146,7 @@ class MainActivity : ComponentActivity() {
         )
 
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        settingsViewModel = ViewModelProvider(this)[SettingsViewModel::class.java]
 
         // Check permissions without requesting them immediately
         checkPermissionsStatus()
@@ -153,7 +167,14 @@ class MainActivity : ComponentActivity() {
                             }
                             showSettings -> {
                                 Log.d(TAG, "Composing SettingsScreen")
-                                SettingsScreen(onBack = { showSettings = false })
+                                SettingsScreen(
+                                    onBack = { showSettings = false },
+                                    onDriveSignIn = {
+                                        driveSignInLauncher.launch(
+                                            DriveAuthManager(this).signInIntent()
+                                        )
+                                    }
+                                )
                             }
                             else -> {
                                 Log.d(TAG, "Composing MainScreen")

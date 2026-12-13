@@ -23,6 +23,12 @@ import java.io.File
  */
 class Mp4AudioWriter(private val outputFile: File, private val sampleRate: Int) {
 
+    /**
+     * Identifier shared with the metadata log: the output file's base name,
+     * so [MetadataLogger] chunks pair one-to-one with audio chunks.
+     */
+    val chunkId: String get() = outputFile.nameWithoutExtension
+
     companion object {
         private const val TAG = "Mp4AudioWriter"
         private const val BITRATE = 48000
